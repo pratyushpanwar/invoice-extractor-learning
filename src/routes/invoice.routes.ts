@@ -14,4 +14,5 @@ router.get("/:id", getInvoiceById);
 router.post("/",validateBody(CreateInvoiceSchema) ,createInvoice);
 
 router.post("/extractions", validateBody(ExtractInvoiceRequestSchema), createExtraction);
-export default router
+
+export default router;
