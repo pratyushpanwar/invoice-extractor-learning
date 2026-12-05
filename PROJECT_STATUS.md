@@ -1,88 +1,207 @@
-# Invoice Extractor — Project Status
+# Invoice Extractor — Rebuilt Project & Learning Status
 
-> Living project notebook. Update this file as implementation and review progress.
-> This records what is present in the repository; code presence does not mean runtime behavior has been tested.
+> Rebuilt from the public `main` branch source on 2026-12-05 and prior learning conversations.
+> This is the new working notebook. It separates **code present**, **behavior verified**, and **concept learned**.
+> A feature in the repository is not proof that it works or that Pratyush can explain it independently.
 
-## Goal
+## Project goal
 
-Build an invoice extraction application that accepts invoice text, uses an LLM to extract structured invoice fields, lets a user review and correct the result, and stores confirmed invoices with line items in PostgreSQL.
+Build an invoice extraction product: authenticate a user, accept invoice text, extract structured invoice data with an LLM, let the user review/correct it, save invoices and line items in PostgreSQL, and browse/export the records.
 
-## Repository conventions
+## Source reviewed
 
-- **Source of truth:** `src/` contains the TypeScript application source.
-- **Generated output:** `dist/` contains compiled JavaScript. Avoid making manual source changes there; rebuild from `src/`.
-- **Learning/test artifacts:** `src/test-password.ts` and `src/test-transaction.ts` are standalone learning or verification scripts. Do not treat them as production routes.
-- Keep experiments clearly named and, where appropriate, move them to a dedicated `scripts/` or `experiments/` folder.
-- Never commit secrets such as API keys or database credentials.
+Repository: `pratyushpanwar/invoice-extractor-learning`  
+Branch: `main`  
+Reviewed commit: `b5e1f54cb148b5812965b1ca9bdd9bc51d9df16f`  
+Files reviewed: `src/`, migrations, `package.json`, migration config, existing `PROJECT_STATUS.md`.
 
-## Current architecture
+**Important limitation:** this is the committed GitHub version. Pratyush has said he recently made additional database changes, but those changes are not visible in the checked-in migration/source files reviewed here. They must be reconciled from the local working tree or a schema/migration diff before being marked complete.
 
-```
-Client (frontend not currently in this repository)
-    |
-    v
-Express API (src/)
-    |-- Auth routes and JWT middleware
-    |-- Invoice routes
-    |-- Extraction controller
-    |      |
-    |      v
-    |   Gemini service -> parse JSON -> Zod validation
-    |
-    v
-PostgreSQL
-    |-- users
-    |-- invoices
-    |-- invoice_items
+## Current architecture from source
+
+```text
+Client (frontend not in this repo)
+  -> Express 5 API
+      -> auth routes / JWT middleware
+      -> invoice routes
+          -> invoice service -> PostgreSQL
+          -> extraction controller -> Gemini service
+                                  -> JSON.parse
+                                  -> Zod validation
+  -> PostgreSQL: users, invoices, invoice_items
 ```
 
-## Implementation inventory
+## Code inventory
 
-### Present in source (not yet independently runtime-tested)
+### Authentication — implemented in source
 
-- User registration and login
-- Password hashing and password verification
-- JWT access token generation and authentication middleware
-- Zod validation for auth requests, extraction requests, and invoice creation
-- Gemini invoice-text extraction
-- Retry handling for selected transient API status codes
-- Token usage logging and placeholder cost estimation
-- Invoice listing and invoice-by-ID queries scoped by `user_id`
-- Invoice and line-item creation inside a PostgreSQL transaction
-- Database migrations for invoices and invoice items
+- Registration and login endpoints.
+- Zod request validation for registration/login.
+- `bcrypt` password hashing and comparison.
+- Registration checks whether an email already exists.
+- Registration uses a PostgreSQL transaction.
+- JWT access token generation with a one-hour expiry.
+- Bearer-token middleware verifies token and sets `req.userId`.
+- Invoice routes use authentication middleware.
+- Invoice list/detail queries are scoped by `user_id`.
+- Login response excludes the password hash.
 
-### Not present in this repository tree at the time of review
+**Verification status:** code reviewed; no automated auth tests currently found in repository.
 
-- React/frontend application
-- Invoice review/edit/confirm screen
-- Automated test suite for API and extraction behavior
-- Invoice file upload, PDF parsing, or OCR pipeline
-- CSV export
+**Follow-up review:** duplicate-email protection currently uses a pre-insert `SELECT EXISTS`; a database unique constraint is the reliable concurrency guard. Verify the email uniqueness migration and normalized-email behavior.
 
-These may exist elsewhere or be planned separately; verify before treating them as project-wide gaps.
+### Invoice persistence — implemented in production service
 
-## Review findings / next actions
+`src/services/invoice.service.ts`:
 
-- [ ] **P0 — Review invoice ownership and persistence:** Ensure every invoice insert path sets `user_id` and cannot create unowned invoices. `src/services/invoice-transaction.service.ts` currently inserts only `vendor` and `total`; `src/services/invoice.service.ts` has the user-scoped path.
-- [ ] **P1 — Return invoice line items:** Extend invoice detail retrieval to include associated `invoice_items`.
-- [ ] **P1 — Align validation and database constraints:** Zod permits `unit_price = 0`, while the migration requires `unit_price > 0`. Decide whether zero-priced items are valid and make both layers consistent.
-- [ ] **P1 — Handle extraction failures deliberately:** Distinguish transient provider failures, malformed JSON, and schema-validation failures. Avoid retrying non-retryable errors blindly.
-- [ ] **P1 — Verify model pricing:** The rates in `gemini.service.ts` are explicitly placeholders. Confirm current pricing before using the logged cost as an actual estimate.
-- [ ] **P2 — Add automated tests:** Auth, extraction schema, invoice ownership, transaction rollback, invoice detail with items.
-- [ ] **P2 — Build the review-and-confirm client flow:** Extract -> review/edit -> confirm/save.
-- [ ] **P2 — Add evaluation:** Test extraction against a labeled set of at least 30 invoices and record field-level accuracy.
+- `addInvoice(input, userId)` acquires a pool client.
+- Begins a transaction.
+- Inserts the invoice with `user_id`.
+- Inserts each item using the returned invoice ID.
+- Commits on success.
+- Rolls back on failure.
+- Releases the client in `finally`.
 
-## Verified database behavior from development
+This is the **production atomic invoice creation path**. Do not schedule it as a new task or repeat the basic transaction lesson.
 
-A development test previously saved an invoice and two line items successfully. The stored total was 11,800.00 and the item arithmetic was:
+A separate `src/services/invoice-transaction.service.ts` and `src/test-transaction.ts` are learning/verification artifacts. The separate helper's current insert does not include `user_id`; it is not called by the production invoice API. Keep that distinction clear.
 
-- 2 × 5,000.00 = 10,000.00
-- 2 × 900.00 = 1,800.00
-- Total = 11,800.00
+**Previously observed manual verification:** one sample invoice with two items was saved; 2 × 5,000 + 2 × 900 = 11,800. This is a single successful path, not automated rollback coverage.
 
-This verifies that one sample save path worked at that time; it does not replace automated regression tests.
+### Invoice API — implemented in source
 
-## Progress log
+- `GET /api/invoices`: list current user's invoices.
+- `GET /api/invoices/:id`: fetch one invoice, scoped to current user.
+- `POST /api/invoices`: validate and persist invoice with items.
+- `POST /api/invoices/extractions`: validate invoice text and call extraction.
 
-- Initial repository review: confirmed backend source for auth, Gemini extraction, Zod schemas, invoice APIs, and PostgreSQL persistence.
-- Next focus: review and improve the existing backend before building further features.
+**Current code gap:** `getInvoice()` returns the invoice row only; it does not return `invoice_items`. Invoice listing also returns invoice rows only. Invoice detail with items remains a feature to implement.
+
+### LLM extraction — implemented in source
+
+- Gemini API integration through `@google/genai`.
+- Prompt requests invoice number, vendor, date, subtotal, tax, and total.
+- Requests JSON output.
+- Parses output with `JSON.parse`.
+- Validates output using `InvoiceExtractionSchema`.
+- Retry helper uses exponential delays and retries selected status codes (429, 500, 502, 503, 504).
+- Logs token usage and estimated cost.
+
+**Current gaps:**
+- The extraction schema currently contains invoice header fields only; it does not extract line items.
+- JSON parse errors and Zod validation errors are not classified separately from provider errors at the service boundary.
+- Cost rates in `PRICING` are placeholders, not verified current model pricing.
+- No extraction evaluation set/results are checked into the repository.
+
+### Validation and error handling — implemented in source
+
+- Zod middleware validates request bodies and replaces `req.body` with parsed data.
+- `AppError` carries an HTTP status code.
+- Central error handler handles `AppError`, malformed JSON, and generic 500 errors.
+- Extraction and invoice request schemas are present.
+
+**Schema/DB mismatch to resolve:** Zod allows `unit_price = 0` (`nonnegative`), while the checked-in migration enforces `unit_price > 0`. Decide whether free/zero-price items are valid and align both layers.
+
+### Database and migrations — present in checked-in source
+
+Migration setup:
+- `node-pg-migrate`
+- `migrations/` directory
+- `.node-pg-migraterc.json`
+- `migrate:up` and `migrate:down` scripts
+- `pgmigrations` tracking table configured
+- `DATABASE_URL` configured as the database URL variable
+
+Checked-in migrations:
+1. Add `email` to `users` (currently default `unknown`, `NOT NULL`).
+2. Create `invoices` with UUID, vendor, total, and `user_id` FK to `users` (`user_id` is nullable in this migration).
+3. Create `invoice_items` with UUID, invoice FK, description, positive quantity and positive unit price; delete items when invoice is deleted.
+
+**Database updates reported by Pratyush but not confirmed in this public snapshot:** treat these as pending reconciliation, not as absent from his local database. Do not add duplicate migrations or redo them until the latest local migration/schema is reviewed.
+
+## Learning ledger — based on prior conversations
+
+Status labels:
+- **Covered:** we discussed/explained it or worked through code.
+- **Practiced:** user wrote or modified code / performed a hands-on step.
+- **Mastery not checked:** still needs independent explanation or a deliberate test.
+
+### Covered and practiced
+
+| Concept | Evidence from learning conversations | Status |
+|---|---|---|
+| TypeScript foundations in backend | Used TS types/interfaces, typed request bodies, inferred Zod input types | Practiced; mastery not checked |
+| Express request/response/`next` | Worked through controllers and middleware patterns | Practiced |
+| HTTP API structure | Routes, controllers, services, request validation, status codes | Practiced; deeper HTTP concepts still need a check |
+| PostgreSQL basics | `SELECT`, parameterized queries, `INSERT`, `RETURNING`, `EXISTS`, querying selected fields | Practiced |
+| SQL migrations | `node-pg-migrate`, config, migration scripts, `up`/`down`, migration tracking | Covered and practiced; do not reteach from scratch |
+| Password hashing | bcrypt hash and compare | Practiced |
+| JWT bearer auth | token generation/verification, `Authorization` header, middleware | Practiced |
+| Zod validation | Auth, extraction, invoice schemas; `safeParse` and parsed body | Practiced |
+| PostgreSQL transactions | `BEGIN`, `COMMIT`, `ROLLBACK`, pool client, `release` | Practiced; production atomic invoice creation exists |
+| One-to-many invoice/items relation | Invoice ID links items; transactional inserts | Practiced |
+| LLM API integration | Gemini call, system instruction, JSON response, token usage | Practiced |
+| Retry logic | Retryable status codes and exponential backoff | Practiced |
+| Error handling | `AppError`, `next(error)`, centralized error middleware | Practiced |
+
+### Not yet demonstrated / still needs focused learning or verification
+
+| Topic | What remains |
+|---|---|
+| HTTP fundamentals in depth | Methods, headers, status codes, request lifecycle, REST resource design |
+| SQL joins | Invoice detail endpoint that returns invoice plus items; explain `JOIN` and one-to-many row shape |
+| Database constraints/data integrity | Confirm latest unique email, non-null ownership, check constraints and foreign keys from actual current schema |
+| Indexes | Identify query patterns, add appropriate index only after inspecting schema/query plan |
+| Auth hardening | Unique constraint race, email normalization, session vs JWT tradeoffs, refresh tokens, revocation, RBAC |
+| Transaction failure testing | Intentionally fail an item insert and verify invoice and all items roll back |
+| Idempotency | Understand duplicate/retried `POST` requests and implement an idempotency strategy if in scope |
+| LLM structured output robustness | Distinguish provider errors, invalid JSON, schema-invalid output; avoid retrying permanent failures |
+| LLM evaluation | Build a labeled set of at least 30 invoices and measure field-level accuracy |
+| Token/cost accuracy | Verify model pricing; log cost as a trustworthy metric |
+| Automated tests | Auth, ownership, schema, invoice transaction rollback, detail/items, extraction behavior |
+| Frontend | TypeScript React client, typed API client, typed TanStack Query hooks, review/edit/confirm screen |
+| Upload/OCR | File upload and PDF parsing/OCR are not present in this repo |
+| CSV export | Not present in this repo |
+| Production readiness | Security checklist, structured logs, environment/deployment checks, failure notes |
+
+## Stage 1 milestone checklist
+
+| Milestone requirement | Current status |
+|---|---|
+| Sign in | Backend auth implemented; test coverage not present |
+| Paste invoice text | Extraction endpoint implemented |
+| Upload invoice/PDF | Not implemented in repo |
+| Extract vendor/date/items/tax/total | Header extraction implemented; items not in extraction schema yet |
+| Review and correct | Not implemented in repo |
+| Save confirmed invoice with items | Backend create endpoint implemented transactionally |
+| Browse/filter invoices | Browse/list exists; filter not confirmed |
+| Export CSV | Not implemented |
+| Schema-validated LLM output | Implemented for current header schema |
+| Retry handling | Implemented for selected transient status codes |
+| Log token cost | Token usage logged; dollar estimate uses placeholder rates |
+| Evaluate 30 invoices | Not done / no dataset or report found |
+| Core tests | No automated test suite found |
+| Design note / architecture diagram / README metrics | Not confirmed in repo |
+
+## Immediate next task
+
+**Do not redo migrations or atomic invoice creation.**
+
+Next project task: **extend invoice detail retrieval to include its line items**, paired with Stage 2 SQL `JOIN` learning.
+
+1. Review the current local database changes first, because they are not visible in the public snapshot.
+2. Inspect `getInvoice()` and design the response shape.
+3. Write a `LEFT JOIN`/`JOIN` query that returns invoice data and its items.
+4. Handle the one-invoice/multiple-item result shape without duplicating invoice-level fields in the API response.
+5. Verify user ownership remains in the query.
+6. Test: invoice with items, invoice with no items (if allowed), nonexistent invoice, and another user's invoice.
+
+## Working agreement for future progress updates
+
+For every task, record separately:
+
+- **Implemented:** code exists.
+- **Verified:** test/manual check demonstrates behavior.
+- **Understood:** Pratyush can explain the design and failure modes without relying on AI.
+
+Update this notebook only after checking the latest source or receiving a concrete test result. Do not mark a concept as newly learned if it has already been covered; instead mark its remaining verification or mastery test.
