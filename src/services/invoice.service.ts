@@ -22,13 +22,41 @@ export async function getAllInvoices(userId: string){
 
 export async function getInvoice(id: string, userId: string){
     const result = await pool.query(
-       `SELECT * 
-        FROM invoices 
-        WHERE id = $1 AND user_id = $2`,
+        `SELECT
+            i.id,
+            i.vendor,
+            i.total,
+            ii.id AS item_id,
+            ii.description,
+            ii.quantity,
+            ii.unit_price
+        FROM invoices i
+        LEFT JOIN invoice_items ii
+            ON ii.invoice_id = i.id
+        WHERE i.id = $1
+            AND i.user_id = $2;`,
         [id, userId]
     );
 
-    return result.rows[0] ?? null;
+    if (result.rows.length === 0) {
+    return null;
+    }
+
+    const invoice = {
+        id: result.rows[0].id,
+        vendor: result.rows[0].vendor,
+        total: result.rows[0].total,
+        items: result.rows
+            .filter((obj) => obj.item_id !== null)
+            .map((obj) => ({
+                id: obj.item_id,
+                description: obj.description,
+                quantity: obj.quantity,
+                unit_price: obj.unit_price
+            }))
+    };
+    
+    return invoice;
 }
 
 export async function addInvoice(invoice: CreateInvoiceInput, userId: string){
