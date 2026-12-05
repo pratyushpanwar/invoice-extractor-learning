@@ -75,7 +75,7 @@ A separate `src/services/invoice-transaction.service.ts` and `src/test-transacti
 - `POST /api/invoices`: validate and persist invoice with items.
 - `POST /api/invoices/extractions`: validate invoice text and call extraction.
 
-**Current code gap:** `getInvoice()` returns the invoice row only; it does not return `invoice_items`. Invoice listing also returns invoice rows only. Invoice detail with items remains a feature to implement.
+**Current status:** `getInvoice()` has been updated locally to use a `LEFT JOIN` and return invoice details with a nested `items` array. Verification is pending.
 
 ### LLM extraction — implemented in source
 
@@ -149,7 +149,7 @@ Status labels:
 | Topic | What remains |
 |---|---|
 | HTTP fundamentals in depth | Methods, headers, status codes, request lifecycle, REST resource design |
-| SQL joins | Invoice detail endpoint that returns invoice plus items; explain `JOIN` and one-to-many row shape |
+| SQL joins | Practiced `LEFT JOIN` and transformed flat query rows into a nested invoice/items response; test behavior tomorrow |
 | Database constraints/data integrity | Confirm latest unique email, non-null ownership, check constraints and foreign keys from actual current schema |
 | Indexes | Identify query patterns, add appropriate index only after inspecting schema/query plan |
 | Auth hardening | Unique constraint race, email normalization, session vs JWT tradeoffs, refresh tokens, revocation, RBAC |
@@ -185,16 +185,24 @@ Status labels:
 
 ## Immediate next task
 
-**Do not redo migrations or atomic invoice creation.**
+**Current task:** Verify invoice detail retrieval with line items.
 
-Next project task: **extend invoice detail retrieval to include its line items**, paired with Stage 2 SQL `JOIN` learning.
+Implemented locally:
+- `getInvoice()` uses `LEFT JOIN` to retrieve invoice and item fields.
+- Returns `null` when no invoice is found for the user.
+- Transforms query rows into an invoice object with an `items` array.
+- Filters out the null item row produced by `LEFT JOIN` when there are no items.
 
-1. Review the current local database changes first, because they are not visible in the public snapshot.
-2. Inspect `getInvoice()` and design the response shape.
-3. Write a `LEFT JOIN`/`JOIN` query that returns invoice data and its items.
-4. Handle the one-invoice/multiple-item result shape without duplicating invoice-level fields in the API response.
-5. Verify user ownership remains in the query.
-6. Test: invoice with items, invoice with no items (if allowed), nonexistent invoice, and another user's invoice.
+Pending verification:
+1. Invoice with two items returns both.
+2. Invoice with one item returns one.
+3. Nonexistent invoice returns `null` and API responds with 404.
+4. Another user's invoice cannot be retrieved.
+5. Invoice with no items returns an empty array, if allowed by the schema.
+
+Do not mark this task verified until these checks pass.
+
+After verification, the next task is typed frontend API integration with TanStack Query.
 
 ## Working agreement for future progress updates
 
