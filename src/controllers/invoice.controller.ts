@@ -5,7 +5,10 @@ import { AppError } from "../utils/AppError.js";
 
 export async function getInvoices(req: Request, res: Response, next: NextFunction){
     try {
-      const invoice = await getAllInvoices()
+      if (!req.userId) {
+            throw new AppError("Unauthenticated", 401);
+        }
+      const invoice = await getAllInvoices(req.userId)
   
       return res.status(200).json({
       success: true,
@@ -19,7 +22,10 @@ export async function getInvoices(req: Request, res: Response, next: NextFunctio
 
 export async function getInvoiceById(req: Request<{id: string}>, res: Response, next: NextFunction){
     try {
-      const invoice = await getInvoice(req.params.id)
+      if (!req.userId) {
+            throw new AppError("Unauthenticated", 401);
+        }
+      const invoice = await getInvoice(req.params.id, req.userId)
   
       if (!invoice) {
       throw new AppError("Invoice Not Found", 404);
@@ -36,8 +42,11 @@ export async function getInvoiceById(req: Request<{id: string}>, res: Response, 
 
 export async function createInvoice(req: Request, res: Response, next: NextFunction){
   try {
+    if(!req.userId){
+      throw new AppError("Unauthenticated",401)
+    }
       const input: CreateInvoiceInput = req.body;
-      const invoice = await addInvoice(input)
+      const invoice = await addInvoice(input, req.userId)
   
       return res.status(201).json({
       success: true,

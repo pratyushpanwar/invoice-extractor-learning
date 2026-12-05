@@ -1,6 +1,7 @@
 import { pool } from "../config/db.js";
 import { hashPassword, verifyPassword } from '../utils/password.js';
 import { AppError } from "../utils/AppError.js";
+import { generateAccessToken } from "../utils/jwt.js";
 
 
 export async function registerUser(name: string, email: string , password: string){
@@ -71,10 +72,13 @@ export async function loginUser(email: string, password: string) {
             throw new AppError("Invalid email or password", 401);
         }
 
+        const accessToken = generateAccessToken(user.rows[0].id)
+
         return {
             id: user.rows[0].id,
             name: user.rows[0].name,
-            email: user.rows[0].email
+            email: user.rows[0].email,
+            accessToken
         };
     } finally {
         client.release();

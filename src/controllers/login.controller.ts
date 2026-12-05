@@ -13,7 +13,7 @@ export async function loginController(req: Request<{}, {}, LoginInput>, res: Res
         // Return the user details (excluding password hash)
         res.status(200).json({
             message: "Login successful",
-            token: user.id,
+            token: user.accessToken,
             user: {
                 id: user.id,
                 name: user.name,

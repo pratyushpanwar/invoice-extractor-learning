@@ -4,8 +4,10 @@ import { validateBody } from "../middlewares/validateRequest.js";
 import { CreateInvoiceSchema } from "../schemas/invoice.schema.js";
 import { createExtraction } from "../controllers/extraction.controller.js";
 import { ExtractInvoiceRequestSchema } from "../schemas/extraction.schema.js";
+import { authMiddeware } from "../middlewares/auth.middleware.js";
 
 const router = Router()
+router.use(authMiddeware);
 
 router.get("/", getInvoices);
 
